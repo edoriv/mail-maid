@@ -1,8 +1,14 @@
 -- A compiled applet never invokes an `on run argv` handler (it silently runs
 -- nothing), so arguments arrive through the MAIL_CLEANUP_ARGS environment
--- variable instead. mail-cleanup.sh sets it for the osascript path; the app is
--- launched with `open --env MAIL_CLEANUP_ARGS=...`.
+-- variable instead. mail-cleanup.sh sets it for the osascript path; the native
+-- app sets it and runs this script in-process via NSAppleScript.
+--
+-- `log` still goes to stderr for the CLI. sayLine also accumulates a return
+-- value so NSAppleScript can parse the same report.
+property collectedOutput : ""
+
 on run
+  set collectedOutput to ""
   set mode to "all"
   set dryRun to false
   set quiet to false
@@ -63,6 +69,9 @@ on run
   if statusCode is not 0 and my runningFromCli() then
     error "Mail cleanup incomplete" number statusCode
   end if
+  -- CLI already printed via `log` (stderr). The native app reads the return value.
+  if my runningFromCli() then return
+  return collectedOutput
 end run
 
 on runningFromCli()
@@ -103,6 +112,11 @@ on writeLog(logPath, message)
 end writeLog
 
 on sayLine(quiet, message)
+  if collectedOutput is "" then
+    set collectedOutput to message
+  else
+    set collectedOutput to collectedOutput & linefeed & message
+  end if
   if quiet then return
   log message
 end sayLine

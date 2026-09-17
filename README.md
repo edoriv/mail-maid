@@ -18,8 +18,8 @@ Everything is logged to `~/Library/Logs/mail-cleanup.log`.
 ## Requirements
 
 - macOS 13 or later (tested on macOS 26), Apple Mail with your accounts set up.
-- Python 3.9+ for the menubar (only `rumps` is installed, into a private venv).
-  [uv](https://docs.astral.sh/uv/) is used if present, otherwise `python3 -m venv`.
+- The Swift toolchain (Xcode or Command Line Tools) to build the menubar app.
+  `xcode-select --install` if `swift` is not on your PATH.
 
 ## Install
 
@@ -37,19 +37,19 @@ Or from source:
 ```bash
 git clone https://github.com/jtannahill/mail-cleanup.git
 cd mail-cleanup
-./install.sh                 # scripts + venv + app + menubar agent
+./install.sh                 # scripts + native app + menubar agent
 ./install.sh --schedule 06:00   # also run "--all" every day at 6 am
 ```
 
 The installer copies everything to `~/.local/share/mail-cleanup` (override with
-`--prefix`), builds `~/Applications/Mail Cleanup.app`, and loads a launchd agent
-for the menubar. Re-run it any time to update.
+`--prefix`), builds the native `~/Applications/Mail Cleanup.app`, and loads a
+launchd agent for the menubar. Re-run it any time to update.
 
 Then grant two permissions (macOS requires both to be done by hand):
 
 1. **Automation**: the first run prompts "Mail Cleanup wants access to control
    Mail". Click Allow. Trigger it with
-   `open -W --env "MAIL_CLEANUP_ARGS=--all --dry-run" -a "Mail Cleanup"`.
+   `~/Applications/Mail\ Cleanup.app/Contents/MacOS/MailCleanup --all --dry-run`.
 2. **Accessibility** (only needed to empty the trash): System Settings >
    Privacy & Security > Accessibility > add `~/Applications/Mail Cleanup.app`.
 
@@ -64,8 +64,8 @@ the problem and opens the Accessibility pane for you.
 
 ## Menubar
 
-An envelope icon appears in the menu bar with the total count of junk, deleted
-and rule-matched messages. The menu offers:
+A native envelope status item appears in the menu bar with the total count of
+junk, deleted and rule-matched messages. The menu offers:
 
 - Clear Matched / Clear Junk / Clear Deleted / Clear All
 - By Account: junk, deleted and matched counts per account.
@@ -138,7 +138,8 @@ compiled into `Mail Cleanup.app` and everything that erases goes through it.
 ## Development
 
 ```bash
-uv run --with pytest pytest      # or: pip install pytest && pytest
+swift test
+swift build -c release --product MailCleanup
 shellcheck install.sh uninstall.sh build-app.sh mail-cleanup.sh
 ./install.sh                     # re-install your working copy
 ```

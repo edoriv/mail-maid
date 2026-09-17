@@ -6,8 +6,7 @@
     <string>com.mail-cleanup.menubar</string>
     <key>ProgramArguments</key>
     <array>
-        <string>@PREFIX@/.venv/bin/python3</string>
-        <string>@PREFIX@/mail-cleanup-menubar.py</string>
+        <string>@APP_BIN@</string>
     </array>
     <key>RunAtLoad</key>
     <true/>

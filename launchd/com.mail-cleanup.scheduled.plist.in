@@ -6,12 +6,9 @@
     <string>com.mail-cleanup.scheduled</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/bin/open</string>
-        <string>-g</string>
-        <string>--env</string>
-        <string>MAIL_CLEANUP_ARGS=--all --quiet</string>
-        <string>-a</string>
-        <string>Mail Cleanup</string>
+        <string>@APP_BIN@</string>
+        <string>--all</string>
+        <string>--quiet</string>
     </array>
     <key>StartCalendarInterval</key>
     <dict>

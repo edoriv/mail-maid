@@ -1,52 +1,73 @@
 #!/bin/bash
 #
-# Rebuild "Mail Cleanup.app" from mail-cleanup.applescript.
+# Rebuild "Mail Cleanup.app" from the Swift package + mail-cleanup.applescript.
 #
-# The app exists so the scheduled launchd job has a stable application
-# identity to hold the Automation (Apple Events) grant for Mail. It embeds a
-# compiled copy of the script, so run this after every edit to the source or
-# the app will silently keep running the old logic.
+# The app is the menubar and the TCC identity (Automation + Accessibility).
+# It embeds a compiled copy of the AppleScript engine, so run this after
+# every edit to the source or the app will silently keep running the old logic.
 #
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SOURCE="$SCRIPT_DIR/mail-cleanup.applescript"
-APP="$HOME/Applications/Mail Cleanup.app"
-ICON="$APP/Contents/Resources/applet.icns"
-TMP_ICON="$(mktemp -d)/applet.icns"
+cd "$SCRIPT_DIR"
 
-if [ -f "$ICON" ]; then
-  cp "$ICON" "$TMP_ICON"
+APP="$HOME/Applications/Mail Cleanup.app"
+SOURCE="$SCRIPT_DIR/mail-cleanup.applescript"
+ICON_SRC="$SCRIPT_DIR/Resources/AppIcon.icns"
+
+if ! command -v swift >/dev/null 2>&1; then
+  echo "Mail Cleanup needs the Swift toolchain. Install Xcode or the Command Line Tools:" >&2
+  echo "  xcode-select --install" >&2
+  exit 1
 fi
+
+echo "Building MailCleanup…"
+swift build -c release --product MailCleanup
+BIN="$SCRIPT_DIR/.build/release/MailCleanup"
 
 rm -rf "$APP"
-osacompile -o "$APP" "$SOURCE"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-if [ -f "$TMP_ICON" ]; then
-  cp "$TMP_ICON" "$APP/Contents/Resources/applet.icns"
+cp "$BIN" "$APP/Contents/MacOS/MailCleanup"
+osacompile -o "$APP/Contents/Resources/mail-cleanup.scpt" "$SOURCE"
+if [ -f "$ICON_SRC" ]; then
+  cp "$ICON_SRC" "$APP/Contents/Resources/AppIcon.icns"
 fi
 
-# Keep the applet out of the Dock.
-/usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" \
-  "$APP/Contents/Info.plist" 2>/dev/null || true
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Mail Cleanup</string>
+    <key>CFBundleDisplayName</key>
+    <string>Mail Cleanup</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.mail-cleanup.app</string>
+    <key>CFBundleVersion</key>
+    <string>2</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.1.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleExecutable</key>
+    <string>MailCleanup</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Mail Cleanup clears junk, trash and rule-matched messages in Apple Mail.</string>
+</dict>
+</plist>
+PLIST
 
-# osacompile leaves the bundle without an identifier, so macOS keys its TCC
-# grants on the file path alone. A stable identifier keeps them addressable
-# (tccutil reset Accessibility com.mail-cleanup.app) and more resilient.
-/usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.mail-cleanup.app" \
-  "$APP/Contents/Info.plist" 2>/dev/null || \
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.mail-cleanup.app" \
-  "$APP/Contents/Info.plist"
-
-# osacompile ad-hoc signs the bundle, and editing Info.plist afterwards breaks
-# that seal. tccd then cannot compute a code requirement for the app, so it
-# neither prompts for nor honors Automation/Accessibility grants and every
-# Apple event to Mail fails with -1743. Re-sign so the seal matches.
-# Ad-hoc signatures change with every build, and macOS ties Automation and
-# Accessibility grants to the signature, so each rebuild forces the user to
-# re-grant. Set CODESIGN_IDENTITY to a Developer ID or self-signed code-signing
-# certificate in your keychain to get a stable identity that survives rebuilds.
 # Pick the identity: CODESIGN_IDENTITY if set, else the first valid
 # code-signing certificate in the keychain (an Apple Development or Developer
 # ID cert is stable across rebuilds), else ad-hoc as a last resort.

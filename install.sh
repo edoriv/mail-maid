@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Install Mail Cleanup: scripts, Python venv, menubar app, launchd agent.
+# Install Mail Cleanup: scripts, native menubar app, launchd agent.
 #
 # Usage:
 #   ./install.sh [--prefix DIR] [--schedule HH:MM] [--no-menubar]
@@ -28,6 +28,8 @@ SRC="$(cd "$(dirname "$self")" && pwd)"
 PREFIX="${PREFIX:-$HOME/.local/share/mail-cleanup}"
 SCHEDULE=""
 MENUBAR=1
+APP="$HOME/Applications/Mail Cleanup.app"
+APP_BIN="$APP/Contents/MacOS/MailCleanup"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,8 +49,9 @@ SCHED_LABEL="com.mail-cleanup.scheduled"
 say() { printf '==> %s\n' "$*"; }
 
 render() {
-  # render TEMPLATE DEST ; substitutes @PREFIX@ @HOME@ @HOUR@ @MINUTE@
+  # render TEMPLATE DEST ; substitutes @PREFIX@ @HOME@ @APP_BIN@ @HOUR@ @MINUTE@
   sed -e "s|@PREFIX@|$PREFIX|g" -e "s|@HOME@|$HOME|g" \
+      -e "s|@APP_BIN@|$APP_BIN|g" \
       -e "s|@HOUR@|${HOUR:-0}|g" -e "s|@MINUTE@|${MINUTE:-0}|g" "$1" > "$2"
 }
 
@@ -68,28 +71,29 @@ load() {
 }
 
 say "Installing to $PREFIX"
-mkdir -p "$PREFIX" "$AGENTS" "$HOME/Library/Logs" "$HOME/.config/mail-cleanup"
-cp "$SRC/mail-cleanup.applescript" "$SRC/mail-cleanup.sh" "$SRC/mail-cleanup-menubar.py" \
-   "$SRC/build-app.sh" "$SRC/requirements.txt" "$PREFIX/"
+mkdir -p "$PREFIX/Sources" "$PREFIX/Resources" "$PREFIX/launchd" \
+         "$AGENTS" "$HOME/Library/Logs" "$HOME/.config/mail-cleanup"
+cp "$SRC/mail-cleanup.applescript" "$SRC/mail-cleanup.sh" "$SRC/build-app.sh" \
+   "$SRC/Package.swift" "$PREFIX/"
 chmod +x "$PREFIX/mail-cleanup.sh" "$PREFIX/build-app.sh"
+rm -rf "$PREFIX/Sources" "$PREFIX/Tests"
+cp -R "$SRC/Sources" "$PREFIX/Sources"
+if [ -d "$SRC/Tests" ]; then
+  cp -R "$SRC/Tests" "$PREFIX/Tests"
+fi
+if [ -f "$SRC/Resources/AppIcon.icns" ]; then
+  cp "$SRC/Resources/AppIcon.icns" "$PREFIX/Resources/"
+fi
+cp "$SRC/launchd/"*.plist.in "$PREFIX/launchd/" 2>/dev/null || true
 
 if [ ! -f "$HOME/.config/mail-cleanup/rules.txt" ]; then
   cat > "$HOME/.config/mail-cleanup/rules.txt" <<'RULES'
 # Mail cleanup rules: one per line, case-insensitive contains match on inbox mail.
 #   from:someone@example.com
 #   subject:Weekly Digest
+#   keep:boss@work.com
+#   from:receipts@shop.example older:30d
 RULES
-fi
-
-if [ "$MENUBAR" = 1 ]; then
-  say "Creating Python environment"
-  if command -v uv >/dev/null 2>&1; then
-    [ -x "$PREFIX/.venv/bin/python3" ] || uv venv --quiet "$PREFIX/.venv"
-    uv pip install --quiet --python "$PREFIX/.venv/bin/python3" -r "$PREFIX/requirements.txt"
-  else
-    [ -x "$PREFIX/.venv/bin/python3" ] || python3 -m venv "$PREFIX/.venv"
-    "$PREFIX/.venv/bin/python3" -m pip install --quiet -r "$PREFIX/requirements.txt"
-  fi
 fi
 
 say "Building Mail Cleanup.app"
@@ -117,12 +121,12 @@ Installed. Two one-time macOS permissions are needed:
 
   1. Automation: the first run asks "Mail Cleanup wants access to control Mail".
      Click Allow. Trigger it now with:
-       open -W --env "MAIL_CLEANUP_ARGS=--all --dry-run" -a "Mail Cleanup"
+       ~/Applications/Mail\ Cleanup.app/Contents/MacOS/MailCleanup --all --dry-run
 
   2. Accessibility (needed only to empty the trash): System Settings >
      Privacy & Security > Accessibility > add
        ~/Applications/Mail Cleanup.app
-     You must re-add it after every rebuild of the app.
+     You must re-add it after every rebuild of the app if it is ad-hoc signed.
 
 CLI: $PREFIX/mail-cleanup.sh --help
 Rules: ~/.config/mail-cleanup/rules.txt
