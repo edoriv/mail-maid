@@ -119,8 +119,8 @@ trash additionally needs Accessibility for that terminal.
 Apple Mail's scripting dictionary cannot empty the trash: `delete` on a message
 already in the trash is a silent no-op. The only route is the Mailbox > Erase
 Deleted Items menu, driven through System Events, which requires an
-Accessibility grant. Grants are tied to a code-signed bundle, so the script is
-compiled into `Mail Cleanup.app` and everything that erases goes through it.
+Accessibility grant. Grants are tied to a code-signed bundle, so the native
+`Mail Cleanup.app` embeds the script and everything that erases goes through it.
 
 ## Troubleshooting
 
@@ -133,7 +133,7 @@ compiled into `Mail Cleanup.app` and everything that erases goes through it.
   under Accessibility. Every rebuild invalidates the old grant.
 - Reset a stuck grant: `tccutil reset Accessibility com.mail-cleanup.app` (or
   `tccutil reset AppleEvents com.mail-cleanup.app`), then grant again.
-- Watch macOS decide: `log stream --predicate 'process == "tccd" OR process == "applet"'`.
+- Watch macOS decide: `log stream --predicate 'process == "tccd" OR process == "MailCleanup"'`.
 
 ## Development
 
