@@ -14,6 +14,7 @@ final class MenuController: NSObject, ObservableObject {
     @Published fileprivate var busy = false
     @Published fileprivate var status = "Choose a Mail rule"
     @Published fileprivate var interval = 86400
+    @Published fileprivate var showSamples = false
     private var hasLoaded = false
     private let key = "scheduledMoveV1"
 
@@ -75,6 +76,7 @@ final class MenuController: NSObject, ObservableObject {
     fileprivate func loadRules() {
         guard !busy else { return }
         let previous = selected
+        showSamples = false
         preview = nil
         selected = nil
         status = "Loading native rules…"
@@ -91,6 +93,7 @@ final class MenuController: NSObject, ObservableObject {
     fileprivate func selectRule(_ name: String?) {
         guard !busy else { return }
         selected = name
+        showSamples = false
         preview = nil
         status = "Choose a Mail rule"
         if name != nil { previewNow() }
@@ -216,7 +219,6 @@ final class MenuController: NSObject, ObservableObject {
 
 private struct MaidPanel: View {
     @ObservedObject var controller: MenuController
-    @State private var showSamples = false
     static let frequencies: [(String, Int)] = [
         ("Hourly", 3600), ("Every 6 hours", 21600), ("Daily", 86400), ("Weekly", 604800)
     ]
@@ -276,7 +278,7 @@ private struct MaidPanel: View {
                     Label("To: \(p.destination)", systemImage: "folder")
                     Text("No messages moved yet").font(.caption).foregroundColor(.secondary)
                     if !p.samples.isEmpty {
-                        DisclosureGroup("Sample messages", isExpanded: $showSamples) {
+                        DisclosureGroup("Sample messages", isExpanded: $controller.showSamples) {
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 5) {
                                     ForEach(p.samples.indices, id: \.self) { index in
@@ -367,6 +369,5 @@ private struct MaidPanel: View {
         }
         .padding(16)
         .frame(width: 360)
-        .onChange(of: controller.selected) { _ in showSamples = false }
     }
 }
