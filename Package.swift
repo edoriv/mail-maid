@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "MailCleanup",
+    name: "MailMaid",
     platforms: [.macOS(.v13)],
     products: [
         .executable(name: "MailCleanup", targets: ["MailCleanup"]),
@@ -18,7 +18,7 @@ let package = Package(
         .testTarget(
             name: "MailCleanupTests",
             dependencies: ["MailCleanupCore"],
-            path: "Tests/MailCleanupTests"
+            path: "tests/MailCleanupTests"
         ),
     ]
 )

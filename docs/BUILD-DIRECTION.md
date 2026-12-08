@@ -26,6 +26,4 @@ Future milestones: expanded supported conditions (sender/subject/header/regex), 
 
 ## Current status
 
-The inherited app is **not safe to install or run against live mail**: its upstream default scheduled job runs `--all`, including permanent Trash emptying through UI automation. The development branch begins with a standalone, read-only discovery probe (`tools/native-rules-probe.applescript`). It is not integrated into the inherited app and has not yet been tested on macOS.
-
-Before a runnable Mail Maid build: remove destructive engine entry points, change the scheduler to opt-in safe actions only, remove the legacy five-minute refresh, and isolate app identity, config/log paths and launchd labels from upstream. Test using a disposable mailbox before enabling any scheduled moves.
+The development preview replaces the inherited bulk-cleanup engine, disables the legacy CLI, removes the launchd templates, isolates the app identity, and eliminates periodic polling. It supports discovery, preview, manually confirmed moves and one opt-in scheduled move rule. The initial destination is restricted to a unique top-level On My Mac mailbox. A move is the only message mutation; Mail Maid never empties Trash. Live testing on macOS remains required before enabling scheduled moves.

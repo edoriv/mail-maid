@@ -1,31 +1,27 @@
 name: ci
-
 on:
   push:
   pull_request:
-
+  workflow_dispatch:
 jobs:
   shell:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: shellcheck
-        run: |
+      - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           shellcheck install.sh uninstall.sh build-app.sh mail-cleanup.sh
-
-  applescript:
+  macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: compile
-        run: osacompile -o /tmp/mail-cleanup.scpt mail-cleanup.applescript
-
-  swift:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: test
+      - name: Test scheduler models
         run: swift test
-      - name: build
-        run: swift build -c release --product MailCleanup
+      - name: Build signed app and compile AppleScript
+        run: ./build-app.sh
+      - name: Package app
+        run: ditto -c -k --sequesterRsrc --keepParent ".build/Mail Maid.app" "Mail Maid.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mail-Maid-preview
+          path: Mail Maid.zip

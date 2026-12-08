@@ -1,158 +1,33 @@
-# Mail Cleanup
+# Mail Maid
 
-Empty Apple Mail's junk and trash across every account, and automatically trash
-inbox mail from senders or subjects you never want to see. Runs from a small
-menubar app, from the command line, or on a daily schedule. macOS only.
+A little housekeeping for Apple Mail. A lightweight native menu bar app for scheduled, deterministic mail lifecycle management. Forked from [Mail Cleanup](https://github.com/jtannahill/mail-cleanup); original MIT license and attribution retained.
 
-## What it does
+**Move only. Always reversible.** Mail Maid never deletes a message, empties Trash or Junk, uses Accessibility, or activates Mail. Any message-purge policy belongs to Apple Mail, not Mail Maid.
 
-- **Junk**: erases every Junk/Spam mailbox in all accounts (moves to Trash).
-- **Trash**: permanently empties Trash/Deleted Messages in all accounts.
-- **Rules**: trashes inbox messages whose sender or subject contains text you
-  list in `~/.config/mail-cleanup/rules.txt`.
-- `--all` runs rules, then junk, then trash, so matched and junk mail is gone
-  for good in one pass.
+## Development preview (0.1)
 
-Everything is logged to `~/Library/Logs/mail-cleanup.log`.
+- Load existing native Mail rules without modifying them.
+- Select and preview one rule at a time, with a count and sample subjects.
+- Initial supported rule: exactly one **Date Received is greater than N days** condition and exactly one **Move Message** action into a unique top-level On My Mac mailbox.
+- Explicitly confirm a manual move or allow one scheduled rule to run hourly, every six hours, daily or weekly. No schedule enabled by default.
+- The app sleeps between scheduled runs; if Mail is closed the run is skipped. The schedule only operates while Mail Maid is running. No login agent is installed.
+- Changed/unsupported rules, ambiguous destinations, or more than 100 matches fail closed. Scheduled failures pause the schedule. Confirm a fresh preview to re-enable it. No forwarding, replies, scripts, flagging, or deletion.
+- Existing native rule enabled state is independent of the schedule.
 
-## Requirements
+For initial verification, create a dedicated test mailbox and a disposable native rule, preview and check every matching message yourself before choosing Move. Do not enable scheduled moves until the manual test works as expected. This is a development preview, not a production mail management release. Local mailbox moves may copy mail off its server; use test messages first. Mail Maid does not provide an undo operation; recover by moving messages back in Mail.
 
-- macOS 13 or later (tested on macOS 26), Apple Mail with your accounts set up.
-- The Swift toolchain (Xcode or Command Line Tools) to build the menubar app.
-  `xcode-select --install` if `swift` is not on your PATH.
+## Install on macOS 13+
 
-## Install
+Download the preview app ZIP from a successful GitHub Actions run, extract, and move Mail Maid.app to Applications. This development build is ad-hoc signed, not notarized. Do not bypass operating-system security warnings; use the local source build instead if macOS won't open it.
 
-With Homebrew:
+Alternatively, with Xcode Command Line Tools installed, run `./install.sh`. This builds and installs to ~/Applications without launching it or enabling any schedule. It refuses to replace an existing installation.
 
-```bash
-brew tap jtannahill/tap && brew trust jtannahill/tap   # trust is a one-time Homebrew prompt for third-party taps
-brew install mail-cleanup
-mail-cleanup-setup                  # builds the app, starts the menubar
-mail-cleanup-setup --schedule 06:00 # also run "--all" every day at 6 am
-```
+Open Mail Maid, and select **Load Mail Rules**. macOS will request Automation access to Mail. No Accessibility permission is needed. To stop the schedule, select **Pause Schedule**, or quit Mail Maid.
 
-Or from source:
-
-```bash
-git clone https://github.com/jtannahill/mail-cleanup.git
-cd mail-cleanup
-./install.sh                 # scripts + native app + menubar agent
-./install.sh --schedule 06:00   # also run "--all" every day at 6 am
-```
-
-The installer copies everything to `~/.local/share/mail-cleanup` (override with
-`--prefix`), builds the native `~/Applications/Mail Cleanup.app`, and loads a
-launchd agent for the menubar. Re-run it any time to update.
-
-Then grant two permissions (macOS requires both to be done by hand):
-
-1. **Automation**: the first run prompts "Mail Cleanup wants access to control
-   Mail". Click Allow. Trigger it with
-   `~/Applications/Mail\ Cleanup.app/Contents/MacOS/MailCleanup --all --dry-run`.
-2. **Accessibility** (only needed to empty the trash): System Settings >
-   Privacy & Security > Accessibility > add `~/Applications/Mail Cleanup.app`.
-
-Both grants are tied to the app's code signature. `build-app.sh` signs with the
-first valid code-signing certificate in your keychain (Apple Development,
-Developer ID, or a self-signed code-signing certificate from Keychain Access),
-which keeps the grants stable across rebuilds. Set `CODESIGN_IDENTITY` to pick
-a specific one. With no certificate it falls back to ad-hoc signing, which
-changes on every rebuild, so you must re-add the app under Accessibility after
-each `build-app.sh` or re-install. If the grant is missing, the trash pass logs
-the problem and opens the Accessibility pane for you.
-
-## Menubar
-
-A native envelope status item appears in the menu bar with the total count of
-junk, deleted and rule-matched messages. The menu offers:
-
-- Clear Matched / Clear Junk / Clear Deleted / Clear All
-- By Account: junk, deleted and matched counts per account.
-- Top Senders: the most frequent senders across your inboxes. Click one to add
-  a from: rule for it (after a preview of how many messages it matches).
-- Rules: Add Sender Rule, Add Subject Rule, Add Keep Rule, Edit Rules File, and
-  one entry per existing rule (click to remove). Adding a rule first shows how
-  many inbox messages it matches right now, so you can back out of an
-  over-broad one. Hover any item for help.
-- Refresh Counts, Open Log, Quit
-
-Counts refresh every 5 minutes and after every action.
-
-## Rules
-
-`~/.config/mail-cleanup/rules.txt`, one rule per line:
-
-```
-# comments start with #
-from:newsletter@example.com
-from:@marketing.example.net
-subject:Weekly Digest
-from:receipts@shop.example older:30d    # only mail older than 30 days
-keep:boss@work.com                      # never trashed, overrides any rule
-```
-
-- `from:` and `subject:` rules trash matching inbox mail.
-- An optional trailing ` older:Nd` limits a rule to mail received more than N
-  days ago, so you can keep recent mail from a sender and purge the backlog.
-- `keep:` is a safelist on the sender. Anything matching a keep rule is never
-  trashed by a rule, whatever else matches.
-
-Matching is a case-insensitive "contains" test against the sender (display
-name and address) or the subject, in the Inbox of every account. All rules are
-combined into one query per inbox, so adding rules costs almost nothing.
-Matches are moved to that account's Trash, so a mistake is recoverable until
-the trash is emptied.
-
-## Command line
-
-```
-~/.local/share/mail-cleanup/mail-cleanup.sh [--rules|--junk|--trash|--all|--senders] [--dry-run] [--quiet]
-```
-
-`--dry-run` prints what would be erased, per account. The CLI path needs
-Automation permission for whatever terminal you run it from; emptying the
-trash additionally needs Accessibility for that terminal.
-
-## Why is there an app bundle?
-
-Apple Mail's scripting dictionary cannot empty the trash: `delete` on a message
-already in the trash is a silent no-op. The only route is the Mailbox > Erase
-Deleted Items menu, driven through System Events, which requires an
-Accessibility grant. Grants are tied to a code-signed bundle, so the native
-`Mail Cleanup.app` embeds the script and everything that erases goes through it.
-
-## Troubleshooting
-
-- **Nothing happens and the log shows no "Starting" line**: the app did not run
-  its script. Rebuild with `~/.local/share/mail-cleanup/build-app.sh`.
-- **"Not authorized to send Apple events to Mail" (-1743) with no prompt**:
-  the app's signature is broken (for example after hand-editing Info.plist).
-  `build-app.sh` re-signs; run it again.
-- **"Mail Cleanup is not allowed assistive access"**: add or re-add the app
-  under Accessibility. Every rebuild invalidates the old grant.
-- Reset a stuck grant: `tccutil reset Accessibility com.mail-cleanup.app` (or
-  `tccutil reset AppleEvents com.mail-cleanup.app`), then grant again.
-- Watch macOS decide: `log stream --predicate 'process == "tccd" OR process == "MailCleanup"'`.
+Activity log: ~/Library/Logs/Mail Maid.log. Rule definitions and sample subjects stay local; no cloud access. A local log records run results and errors.
 
 ## Development
 
-```bash
-swift test
-swift build -c release --product MailCleanup
-shellcheck install.sh uninstall.sh build-app.sh mail-cleanup.sh
-./install.sh                     # re-install your working copy
-```
+`swift test` tests the persisted schedule model. `./build-app.sh` builds the app and compiles the AppleScript on macOS. Live Mail behavior requires testing on an actual Mac with a disposable mailbox.
 
-## Uninstall
-
-```bash
-./uninstall.sh            # or: mail-cleanup-uninstall && brew uninstall mail-cleanup
-```
-
-Removes the agents, the app and the install prefix. Your rules file and logs
-are left alone.
-
-## License
-
-MIT
+See [build direction](docs/BUILD-DIRECTION.md). MIT license; see LICENSE.

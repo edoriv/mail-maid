@@ -30,32 +30,4 @@ enum Alerts {
         }
     }
 
-    static func prompt(title: String, message: String, placeholder: String) -> String? {
-        withKeyboardFocus {
-            let alert = NSAlert()
-            alert.messageText = title
-            alert.informativeText = message
-            alert.icon = mailIcon()
-            alert.addButton(withTitle: "Add")
-            alert.addButton(withTitle: "Cancel")
-
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
-            field.placeholderString = placeholder
-            field.stringValue = ""
-            alert.accessoryView = field
-            alert.window.initialFirstResponder = field
-
-            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-            let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? nil : text
-        }
-    }
-
-    static func notify(subtitle: String, body: String) {
-        let note = NSUserNotification()
-        note.title = "Mail Cleanup"
-        note.subtitle = subtitle
-        note.informativeText = body
-        NSUserNotificationCenter.default.deliver(note)
-    }
 }
