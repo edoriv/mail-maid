@@ -14,7 +14,9 @@ final class MenuController: NSObject {
     private let key = "scheduledMoveV1"
 
     func start() {
-        item.button?.image = NSImage(systemSymbolName: "envelope.badge.clock", accessibilityDescription: "Mail Maid")
+        item.button?.image = NSImage(systemSymbolName: "envelope", accessibilityDescription: "Mail Maid")
+        item.button?.image?.isTemplate = true
+        if item.button?.image == nil { item.button?.title = "Mail Maid" }
         if let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode(ScheduledMove.self, from: data), saved.valid {
             schedule = saved
@@ -38,8 +40,8 @@ final class MenuController: NSObject {
                 child.representedObject = name
                 child.state = selected == name ? .on : .off
                 child.isEnabled = !busy
-                submenu.autoenablesItems = false
-            submenu.addItem(child)
+                    submenu.autoenablesItems = false
+                submenu.addItem(child)
             }
             parent.submenu = submenu
             menu.addItem(parent)
@@ -59,8 +61,8 @@ final class MenuController: NSObject {
                     child.target = self
                     child.representedObject = seconds
                     child.isEnabled = !busy && p.count <= 100
-                    submenu.autoenablesItems = false
-            submenu.addItem(child)
+                        submenu.autoenablesItems = false
+                submenu.addItem(child)
                 }
                 parent.submenu = submenu
                 menu.addItem(parent)

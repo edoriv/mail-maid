@@ -2,11 +2,13 @@
 -- The environment carries opaque input values; no source is constructed from them.
 on run
 	set mode to system attribute "MAIL_MAID_MODE"
+	set chosenName to system attribute "MAIL_MAID_RULE"
+	set expectedDays to system attribute "MAIL_MAID_DAYS"
+	set expectedDestination to system attribute "MAIL_MAID_DESTINATION"
 	if mode is not in {"list", "preview", "move"} then error "Unsupported operation."
 	if application "Mail" is not running then error "Mail is closed; no action taken."
 	tell application "Mail"
 		if mode is "list" then return {"ok", name of every rule}
-		set chosenName to system attribute "MAIL_MAID_RULE"
 		set matchingRules to every rule whose name is chosenName
 		if (count of matchingRules) is not 1 then error "Rule missing or ambiguous."
 		set chosenRule to item 1 of matchingRules
@@ -35,9 +37,9 @@ on run
 		if destinationName is in {"Inbox", "INBOX", "Junk", "Spam", "Trash", "Deleted Messages", "Sent", "Drafts", "Outbox"} then error "Choose a dedicated On My Mac mailbox for the initial test."
 		set localMatches to every mailbox whose name is destinationName
 		if (count of localMatches) is not 1 then error "Destination must be a unique top-level On My Mac mailbox."
-		if destinationBox is not item 1 of localMatches then error "Destination identity could not be verified."
+		if destinationBox is not (item 1 of localMatches) then error "Destination identity could not be verified."
 		if mode is "move" then
-			if (system attribute "MAIL_MAID_DAYS") is not (ageDays as text) or (system attribute "MAIL_MAID_DESTINATION") is not destinationName then error "Rule changed; preview and authorize it again."
+			if expectedDays is not (ageDays as text) or expectedDestination is not destinationName then error "Rule changed; preview and authorize it again."
 		end if
 		set cutoff to (current date) - ageDays * days
 		set hits to every message of inbox whose date received is less than cutoff
