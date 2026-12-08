@@ -6,8 +6,8 @@ if [ "$(uname -s)" != Darwin ]; then
   echo "Mail Maid must be built on macOS." >&2
   exit 1
 fi
-swift build -c release --product MailCleanup
-BIN="$(swift build -c release --show-bin-path)/MailCleanup"
+swift build --build-system native -c release --product MailCleanup
+BIN="$(swift build --build-system native -c release --show-bin-path)/MailCleanup"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MailMaid"
 osacompile -o "$APP/Contents/Resources/mail-maid.scpt" mail-cleanup.applescript
