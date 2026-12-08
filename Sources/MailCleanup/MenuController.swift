@@ -1,16 +1,20 @@
 import AppKit
+import SwiftUI
 import MailCleanupCore
 
-final class MenuController: NSObject {
+final class MenuController: NSObject, ObservableObject {
     static let shared = MenuController()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var timer: Timer?
-    private var ruleNames: [String] = []
-    private var selected: String?
-    private var preview: (days: String, destination: String, count: Int, samples: [String])?
-    private var schedule: ScheduledMove?
-    private var busy = false
-    private var status = "Choose Load Mail Rules to begin"
+    private let popover = NSPopover()
+    @Published fileprivate var ruleNames: [String] = []
+    @Published fileprivate var selected: String?
+    @Published fileprivate var preview: (days: String, destination: String, count: Int, samples: [String])?
+    @Published fileprivate var schedule: ScheduledMove?
+    @Published fileprivate var busy = false
+    @Published fileprivate var status = "Choose a Mail rule"
+    @Published fileprivate var interval = 86400
+    private var hasLoaded = false
     private let key = "scheduledMoveV1"
 
     func start() {
@@ -20,73 +24,28 @@ final class MenuController: NSObject {
         if let data = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode(ScheduledMove.self, from: data), saved.valid {
             schedule = saved
+            interval = Int(saved.interval)
             armTimer()
         }
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: MaidPanel(controller: self))
         render()
     }
 
     private func render() {
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Mail Maid · Move only", action: nil, keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: status, action: nil, keyEquivalent: ""))
-        menu.addItem(.separator())
-        add(menu, "Load Mail Rules", #selector(loadRules), enabled: !busy)
-        if !ruleNames.isEmpty {
-            let parent = NSMenuItem(title: "Select Native Rule", action: nil, keyEquivalent: "")
-            let submenu = NSMenu()
-            for name in ruleNames {
-                let child = NSMenuItem(title: name, action: #selector(selectRule(_:)), keyEquivalent: "")
-                child.target = self
-                child.representedObject = name
-                child.state = selected == name ? .on : .off
-                child.isEnabled = !busy
-                    submenu.autoenablesItems = false
-                submenu.addItem(child)
-            }
-            parent.submenu = submenu
-            menu.addItem(parent)
-        }
-        if let selected {
-            menu.addItem(NSMenuItem(title: "Selected: \(selected)", action: nil, keyEquivalent: ""))
-            add(menu, "Preview Selected Rule", #selector(previewNow), enabled: !busy)
-        }
-        if let p = preview {
-            menu.addItem(NSMenuItem(title: "\(p.count) match · older than \(p.days) days → \(p.destination)", action: nil, keyEquivalent: ""))
-            add(menu, "Move Matching Messages Now…", #selector(moveNow), enabled: !busy && p.count > 0 && p.count <= 100)
-            if schedule == nil {
-                let parent = NSMenuItem(title: "Schedule Selected Rule…", action: nil, keyEquivalent: "")
-                let submenu = NSMenu()
-                for (title, seconds) in [("Hourly", 3600), ("Every 6 hours", 21600), ("Daily", 86400), ("Weekly", 604800)] {
-                    let child = NSMenuItem(title: title, action: #selector(enableSchedule(_:)), keyEquivalent: "")
-                    child.target = self
-                    child.representedObject = seconds
-                    child.isEnabled = !busy && p.count <= 100
-                        submenu.autoenablesItems = false
-                submenu.addItem(child)
-                }
-                parent.submenu = submenu
-                menu.addItem(parent)
-            }
-        }
-        menu.addItem(.separator())
-        if let schedule {
-            menu.addItem(NSMenuItem(title: "Scheduled: \(schedule.rule)", action: nil, keyEquivalent: ""))
-            menu.addItem(NSMenuItem(title: "Next: \(schedule.nextDue.formatted(date: .abbreviated, time: .shortened))", action: nil, keyEquivalent: ""))
-            add(menu, "Pause Schedule", #selector(pause), enabled: !busy)
-        } else {
-            menu.addItem(NSMenuItem(title: "No active schedule", action: nil, keyEquivalent: ""))
-        }
-        add(menu, "Open Activity Log", #selector(openLog), enabled: true)
-        add(menu, "Quit Mail Maid", #selector(quit), enabled: !busy)
-        menu.autoenablesItems = false
-        item.menu = menu
+        item.button?.toolTip = schedule == nil ? "Mail Maid · Paused" : "Mail Maid · Scheduled"
     }
 
-    private func add(_ menu: NSMenu, _ title: String, _ action: Selector, enabled: Bool) {
-        let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        entry.target = self
-        entry.isEnabled = enabled
-        menu.addItem(entry)
+    @objc private func togglePanel() {
+        if popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        guard let button = item.button else { return }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if !hasLoaded && !busy { loadRules() }
     }
 
     // NSAppleScript is main-thread-only. Defer until the menu has closed.
@@ -113,26 +72,32 @@ final class MenuController: NSObject {
         }
     }
 
-    @objc private func loadRules() {
+    fileprivate func loadRules() {
+        guard !busy else { return }
+        let previous = selected
         preview = nil
         selected = nil
         status = "Loading native rules…"
         perform({ try Engine.run(mode: "list") }) { result in
             self.ruleNames = result.atIndex(2)?.strings ?? []
-            self.status = "\(self.ruleNames.count) native rules available"
+            self.hasLoaded = true
+            self.status = self.ruleNames.isEmpty ? "No Mail rules found" : "Choose a Mail rule"
+            if let previous, self.ruleNames.contains(previous) {
+                self.selectRule(previous)
+            }
         }
     }
 
-    @objc private func selectRule(_ sender: NSMenuItem) {
+    fileprivate func selectRule(_ name: String?) {
         guard !busy else { return }
-        selected = sender.representedObject as? String
+        selected = name
         preview = nil
-        status = "Preview required"
-        render()
+        status = "Choose a Mail rule"
+        if name != nil { previewNow() }
     }
 
-    @objc private func previewNow() {
-        guard let rule = selected else { return }
+    fileprivate func previewNow() {
+        guard !busy, let rule = selected else { return }
         preview = nil
         status = "Previewing…"
         perform({ try Engine.run(mode: "preview", rule: rule) }) { result in
@@ -142,29 +107,36 @@ final class MenuController: NSObject {
             let samples = result.atIndex(5)?.strings ?? []
             self.preview = (result.text(2), result.text(3), count, samples)
             self.status = "Preview complete: \(count) matches"
-            let details = samples.isEmpty ? "" : "\n\nSample subjects:\n" + samples.joined(separator: "\n")
-            _ = self.confirm(title: "Rule preview", body: "\(count) messages older than \(result.text(2)) days would move to \(result.text(3)). No changes made." + details, ok: "Done")
         }
     }
 
     private func confirm(title: String, body: String, ok: String) -> Bool {
         busy = true
-        defer { busy = false; render() }
+        // Keep the existing confirmation and show the panel again when dismissed.
+        popover.performClose(nil)
+        defer {
+            busy = false
+            render()
+            if let button = item.button {
+                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            }
+        }
         return Alerts.confirm(title: title, body: body, ok: ok)
     }
 
-    @objc private func moveNow() {
-        guard let rule = selected, let p = preview, p.count > 0, p.count <= 100 else { return }
-        guard confirm(title: "Move matching messages?", body: "Recheck the rule and move up to 100 current matches into \(p.destination). Mail Maid will never delete a message.", ok: "Move") else { return }
+    fileprivate func moveNow() {
+        guard !busy, let rule = selected, let p = preview, p.count > 0, p.count <= 100 else { return }
+        guard confirm(title: "Move matching messages?", body: "Move current matches (up to 100) to \(p.destination)?", ok: "Move") else { return }
         preview = nil
         execute(rule: rule, days: p.days, destination: p.destination, scheduled: false)
     }
 
-    @objc private func enableSchedule(_ sender: NSMenuItem) {
+    fileprivate func enableSchedule() {
         guard !busy, schedule == nil, let rule = selected, let p = preview,
-              let seconds = sender.representedObject as? Int, p.count <= 100 else { return }
-        let interval = TimeInterval(seconds)
-        guard confirm(title: "Enable scheduled moves?", body: "While Mail Maid is running, \(rule) will be evaluated \(sender.title.lowercased()). It may move up to 100 messages per run into \(p.destination). Closed Mail is skipped. Changes to the rule stop the schedule. No deletion.", ok: "Enable Schedule") else { return }
+              p.count <= 100 else { return }
+        let interval = TimeInterval(self.interval)
+        let frequency = MaidPanel.frequencies.first { $0.1 == self.interval }?.0 ?? "Daily"
+        guard confirm(title: "Enable scheduled moves?", body: "\(frequency): move up to 100 matching messages to \(p.destination). Mail must be open; changed rules pause the schedule.", ok: "Enable Schedule") else { return }
         let saved = ScheduledMove(rule: rule, days: p.days, destination: p.destination, interval: interval, nextDue: Date().addingTimeInterval(interval))
         guard saved.valid else { return }
         schedule = saved
@@ -175,6 +147,7 @@ final class MenuController: NSObject {
     }
 
     private func execute(rule: String, days: String, destination: String, scheduled: Bool) {
+        preview = nil
         status = "Checking rule and moving…"
         perform({ try Engine.run(mode: "move", rule: rule, days: days, destination: destination) }) { result in
             self.status = "Moved \(result.text(2)) of \(result.text(3)) matches"
@@ -228,15 +201,172 @@ final class MenuController: NSObject {
         save()
     }
 
-    @objc private func pause() {
+    fileprivate func pause() {
         stopSchedule()
         status = "Schedule paused"
         render()
     }
 
-    @objc private func openLog() {
+    fileprivate func openLog() {
         if !FileManager.default.fileExists(atPath: Engine.logURL.path) { Engine.log("Activity log opened") }
         NSWorkspace.shared.open(Engine.logURL)
     }
-    @objc private func quit() { NSApp.terminate(nil) }
+    fileprivate func quit() { NSApp.terminate(nil) }
+}
+
+private struct MaidPanel: View {
+    @ObservedObject var controller: MenuController
+    @State private var showSamples = false
+    static let frequencies: [(String, Int)] = [
+        ("Hourly", 3600), ("Every 6 hours", 21600), ("Daily", 86400), ("Weekly", 604800)
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: "envelope")
+                    .font(.title2)
+                Text("Mail Maid").font(.headline)
+                Spacer()
+                Label(controller.schedule == nil ? "Paused" : "Active",
+                      systemImage: controller.schedule == nil ? "pause.circle" : "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundColor(controller.schedule == nil ? Color.secondary : Color.green)
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Image(systemName: "tray.2").frame(width: 20)
+                Picker("Rule", selection: Binding(
+                    get: { controller.selected },
+                    set: { controller.selectRule($0) }
+                )) {
+                    Text("Choose a Mail rule…").tag(String?.none)
+                    ForEach(controller.ruleNames.indices, id: \.self) { index in
+                        let name = controller.ruleNames[index]
+                        Text(name).tag(Optional(name))
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+                .disabled(controller.busy || controller.ruleNames.isEmpty)
+                Button(action: controller.loadRules) {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .help("Reload Mail rules")
+                .accessibilityLabel("Reload Mail rules")
+                .disabled(controller.busy)
+            }
+
+            if let p = controller.preview {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(alignment: .top) {
+                        Label("\(p.count) matching", systemImage: "eye")
+                            .font(.headline)
+                        Spacer()
+                        Button(action: controller.previewNow) {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .help("Refresh preview")
+                        .accessibilityLabel("Refresh preview")
+                        .disabled(controller.busy)
+                    }
+                    Label("Older than \(p.days) days", systemImage: "clock")
+                    Label("To: \(p.destination)", systemImage: "folder")
+                    Text("No messages moved yet").font(.caption).foregroundColor(.secondary)
+                    if !p.samples.isEmpty {
+                        DisclosureGroup("Sample messages", isExpanded: $showSamples) {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(p.samples.indices, id: \.self) { index in
+                                        Text(p.samples[index]).lineLimit(2)
+                                            .font(.caption)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                            }
+                            .frame(maxHeight: 100)
+                        }
+                    }
+                    if p.count > 100 {
+                        Label("Over 100 matches — move blocked", systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundColor(.orange)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 9).fill(Color.secondary.opacity(0.10)))
+
+                if controller.schedule == nil {
+                    HStack {
+                        Image(systemName: "calendar.badge.clock").frame(width: 20)
+                        Picker("Frequency", selection: $controller.interval) {
+                            ForEach(Self.frequencies.indices, id: \.self) { index in
+                                let frequency = Self.frequencies[index]
+                                Text(frequency.0).tag(frequency.1)
+                            }
+                        }
+                        .labelsHidden()
+                        .disabled(controller.busy)
+                        Button("Schedule", action: controller.enableSchedule)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(controller.busy || p.count > 100)
+                    }
+                }
+                Button(action: controller.moveNow) {
+                    Label("Move now…", systemImage: "arrow.right")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(controller.busy || p.count <= 0 || p.count > 100)
+            } else {
+                HStack(spacing: 8) {
+                    if controller.busy { ProgressView().controlSize(.small) }
+                    else { Image(systemName: "info.circle").foregroundColor(.secondary) }
+                    Text(controller.status).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if controller.selected != nil, !controller.busy {
+                    Button("Preview again", action: controller.previewNow)
+                }
+            }
+
+            if let schedule = controller.schedule {
+                Divider()
+                HStack(alignment: .top) {
+                    Image(systemName: "clock.badge.checkmark")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(schedule.rule).font(.subheadline).lineLimit(2)
+                        Text(Self.frequencies.first { $0.1 == Int(schedule.interval) }?.0 ?? "Scheduled")
+                            .font(.caption).foregroundColor(.secondary)
+                        Text("Next: \(schedule.nextDue.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Button("Pause", action: controller.pause)
+                        .disabled(controller.busy)
+                }
+            }
+
+            if controller.preview != nil && !controller.status.hasPrefix("Preview complete") {
+                Text(controller.status).font(.caption).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+            HStack {
+                Label("Move only", systemImage: "shield.checkered")
+                    .font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Button(action: controller.openLog) { Image(systemName: "list.bullet.rectangle") }
+                    .help("Activity log").accessibilityLabel("Activity log")
+                Button(action: controller.quit) { Image(systemName: "power") }
+                    .help("Quit").accessibilityLabel("Quit Mail Maid")
+                    .disabled(controller.busy)
+            }
+        }
+        .padding(16)
+        .frame(width: 360)
+        .onChange(of: controller.selected) { _ in showSamples = false }
+    }
 }
