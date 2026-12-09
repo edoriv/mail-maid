@@ -1,12 +1,12 @@
 # Mail Maid
 
-A little housekeeping for Apple Mail. A lightweight native menu bar app for scheduled, deterministic mail lifecycle management. Forked from [Mail Cleanup](https://github.com/jtannahill/mail-cleanup); original MIT license and attribution retained.
+A little housekeeping for Apple Mail. A lightweight native Mac app with a menu bar shortcut for scheduled, deterministic mail lifecycle management. Forked from [Mail Cleanup](https://github.com/jtannahill/mail-cleanup); original MIT license and attribution retained.
 
 **Move only. Always reversible.** Mail Maid never deletes a message, empties Trash or Junk, uses Accessibility, or activates Mail. Any message-purge policy belongs to Apple Mail, not Mail Maid.
 
 ## Development preview (0.1)
 
-- Open the menu bar panel to load existing native Mail rules without modifying them.
+- Open the main window to load existing native Mail rules without modifying them. Click the envelope in the menu bar to reopen it.
 - Select a rule to preview it automatically, with a count, destination and optional sample subjects.
 - Initial supported rule: exactly one **Date Received is greater than N days** condition and exactly one **Move Message** action into a unique top-level On My Mac mailbox.
 - Explicitly confirm a manual move or allow one scheduled rule to run hourly, every six hours, daily or weekly. No schedule enabled by default.
@@ -22,7 +22,7 @@ Download the preview app ZIP from a successful GitHub Actions run, extract, and 
 
 Alternatively, with Xcode Command Line Tools installed, run `./install.sh`. This builds and installs to ~/Applications without launching it or enabling any schedule. It refuses to replace an existing installation.
 
-Open Mail Maid and click its menu bar envelope. Rules load automatically; selecting a rule previews it. Choose a frequency and **Schedule**, or **Move now…** for a manual move. Both require confirmation. macOS may request Automation access to Mail. No Accessibility permission is needed. Choose **Pause** to stop the schedule, or quit Mail Maid.
+Open Mail Maid. The main window opens automatically; rules appear in the left sidebar and choosing a rule previews it on the right. Close the window to keep Mail Maid running quietly, and click the menu bar envelope to reopen it. Choose a frequency and **Enable schedule**, or **Move now…** for a manual move. Both require confirmation. macOS may request Automation access to Mail. No Accessibility permission is needed. Choose **Pause** to stop the schedule, or quit Mail Maid.
 
 Activity log: ~/Library/Logs/Mail Maid.log. Rule definitions and sample subjects stay local; no cloud access. A local log records run results and errors.
 
