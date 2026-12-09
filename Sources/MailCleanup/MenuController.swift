@@ -6,7 +6,7 @@ final class MenuController: NSObject, ObservableObject {
     static let shared = MenuController()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var timer: Timer?
-    private let popover = NSPopover()
+    private var window: NSWindow?
     @Published fileprivate var ruleNames: [String] = []
     @Published fileprivate var selected: String?
     @Published fileprivate var preview: (days: String, destination: String, count: Int, samples: [String])?
@@ -28,28 +28,38 @@ final class MenuController: NSObject, ObservableObject {
             interval = Int(saved.interval)
             armTimer()
         }
+        item.menu = nil
         item.button?.target = self
-        item.button?.action = #selector(togglePanel)
-        popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: MaidPanel(controller: self))
+        item.button?.action = #selector(showWindow)
         render()
+        showWindow()
     }
 
     private func render() {
         item.button?.toolTip = schedule == nil ? "Mail Maid · Paused" : "Mail Maid · Scheduled"
     }
 
-    @objc private func togglePanel() {
-        if popover.isShown {
-            popover.performClose(nil)
-            return
+    @objc private func showWindow() {
+        if window == nil {
+            let newWindow = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 780, height: 540),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered, defer: false
+            )
+            newWindow.title = "Mail Maid — Rule Scheduler"
+            newWindow.isReleasedWhenClosed = false
+            newWindow.contentViewController = NSHostingController(rootView: MaidPanel(controller: self))
+            newWindow.setContentSize(NSSize(width: 780, height: 540))
+            newWindow.contentMinSize = NSSize(width: 680, height: 460)
+            newWindow.center()
+            window = newWindow
         }
-        guard let button = item.button else { return }
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
         if !hasLoaded && !busy { loadRules() }
     }
 
-    // NSAppleScript is main-thread-only. Defer until the menu has closed.
+    // NSAppleScript is main-thread-only. Defer to the next run-loop turn.
     // This never activates Mail, and scheduled jobs never display alerts.
     private func perform(_ work: @escaping () throws -> NSAppleEventDescriptor,
                          completion: @escaping (NSAppleEventDescriptor) -> Void,
@@ -115,14 +125,10 @@ final class MenuController: NSObject, ObservableObject {
 
     private func confirm(title: String, body: String, ok: String) -> Bool {
         busy = true
-        // Keep the existing confirmation and show the panel again when dismissed.
-        popover.performClose(nil)
         defer {
             busy = false
             render()
-            if let button = item.button {
-                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            }
+            window?.makeKeyAndOrderFront(nil)
         }
         return Alerts.confirm(title: title, body: body, ok: ok)
     }
@@ -223,36 +229,12 @@ private struct MaidPanel: View {
         ("Hourly", 3600), ("Every 6 hours", 21600), ("Daily", 86400), ("Weekly", 604800)
     ]
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "envelope")
-                    .font(.title2)
-                Text("Mail Maid").font(.headline)
+    private var ruleList: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Mail rules", systemImage: "tray.2")
+                    .font(.headline)
                 Spacer()
-                Label(controller.schedule == nil ? "Paused" : "Active",
-                      systemImage: controller.schedule == nil ? "pause.circle" : "checkmark.circle.fill")
-                    .font(.caption)
-                    .foregroundColor(controller.schedule == nil ? Color.secondary : Color.green)
-            }
-
-            Divider()
-
-            HStack(spacing: 8) {
-                Image(systemName: "tray.2").frame(width: 20)
-                Picker("Rule", selection: Binding(
-                    get: { controller.selected },
-                    set: { controller.selectRule($0) }
-                )) {
-                    Text("Choose a Mail rule…").tag(String?.none)
-                    ForEach(controller.ruleNames.indices, id: \.self) { index in
-                        let name = controller.ruleNames[index]
-                        Text(name).tag(Optional(name))
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
-                .disabled(controller.busy || controller.ruleNames.isEmpty)
                 Button(action: controller.loadRules) {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -260,12 +242,60 @@ private struct MaidPanel: View {
                 .accessibilityLabel("Reload Mail rules")
                 .disabled(controller.busy)
             }
+            if controller.ruleNames.isEmpty {
+                Text(controller.busy ? "Loading…" : "No rules loaded")
+                    .font(.callout).foregroundColor(.secondary)
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        ForEach(controller.ruleNames.indices, id: \.self) { index in
+                            let name = controller.ruleNames[index]
+                            let isSelected = controller.selected == name
+                            Button(action: { controller.selectRule(name) }) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: isSelected ? "checkmark.circle.fill" : "doc.text")
+                                        .foregroundColor(isSelected ? .accentColor : .secondary)
+                                        .frame(width: 16)
+                                    Text(name).lineLimit(2)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    if controller.schedule?.rule == name {
+                                        Image(systemName: "clock.badge.checkmark")
+                                            .foregroundColor(.green)
+                                            .help("Scheduled")
+                                    }
+                                }
+                                .padding(8)
+                                .contentShape(Rectangle())
+                                .background(RoundedRectangle(cornerRadius: 6)
+                                    .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.clear))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(controller.busy)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 260)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.secondary.opacity(0.06))
+    }
+
+    private var detail: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(controller.selected ?? "Select a rule")
+                .font(.title2.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
 
             if let p = controller.preview {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .top) {
-                        Label("\(p.count) matching", systemImage: "eye")
-                            .font(.headline)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(p.count)").font(.largeTitle.weight(.semibold))
+                            Text("Matching messages").font(.caption).foregroundColor(.secondary)
+                        }
                         Spacer()
                         Button(action: controller.previewNow) {
                             Image(systemName: "arrow.clockwise")
@@ -274,21 +304,19 @@ private struct MaidPanel: View {
                         .accessibilityLabel("Refresh preview")
                         .disabled(controller.busy)
                     }
+                    Divider()
                     Label("Older than \(p.days) days", systemImage: "clock")
-                    Label("To: \(p.destination)", systemImage: "folder")
-                    Text("No messages moved yet").font(.caption).foregroundColor(.secondary)
+                    Label("Move to \(p.destination)", systemImage: "folder")
                     if !p.samples.isEmpty {
                         DisclosureGroup("Sample messages", isExpanded: $controller.showSamples) {
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    ForEach(p.samples.indices, id: \.self) { index in
-                                        Text(p.samples[index]).lineLimit(2)
-                                            .font(.caption)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
+                            VStack(alignment: .leading, spacing: 5) {
+                                ForEach(p.samples.indices, id: \.self) { index in
+                                    Text(p.samples[index])
+                                        .font(.caption)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
-                            .frame(maxHeight: 100)
+                            .padding(.top, 5)
                         }
                     }
                     if p.count > 100 {
@@ -296,78 +324,109 @@ private struct MaidPanel: View {
                             .font(.caption).foregroundColor(.orange)
                     }
                 }
-                .padding(12)
+                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 9).fill(Color.secondary.opacity(0.10)))
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.09)))
 
                 if controller.schedule == nil {
-                    HStack {
-                        Image(systemName: "calendar.badge.clock").frame(width: 20)
-                        Picker("Frequency", selection: $controller.interval) {
-                            ForEach(Self.frequencies.indices, id: \.self) { index in
-                                let frequency = Self.frequencies[index]
-                                Text(frequency.0).tag(frequency.1)
-                            }
-                        }
-                        .labelsHidden()
-                        .disabled(controller.busy)
-                        Button("Schedule", action: controller.enableSchedule)
-                            .buttonStyle(.borderedProminent)
-                            .disabled(controller.busy || p.count > 100)
+                    Label("Run automatically", systemImage: "calendar.badge.clock")
+                        .font(.headline)
+                    Picker("Frequency", selection: $controller.interval) {
+                        Text("Hourly").tag(3600)
+                        Text("6 hours").tag(21600)
+                        Text("Daily").tag(86400)
+                        Text("Weekly").tag(604800)
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(controller.busy)
+                    Button(action: controller.enableSchedule) {
+                        Label("Enable schedule", systemImage: "clock.badge.checkmark")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(controller.busy || p.count > 100)
                 }
+
                 Button(action: controller.moveNow) {
                     Label("Move now…", systemImage: "arrow.right")
                         .frame(maxWidth: .infinity)
                 }
+                .controlSize(.large)
                 .disabled(controller.busy || p.count <= 0 || p.count > 100)
             } else {
-                HStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     if controller.busy { ProgressView().controlSize(.small) }
                     else { Image(systemName: "info.circle").foregroundColor(.secondary) }
-                    Text(controller.status).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text(controller.status).font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if controller.selected != nil, !controller.busy {
+                if controller.selected != nil && !controller.busy {
                     Button("Preview again", action: controller.previewNow)
                 }
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-            if let schedule = controller.schedule {
-                Divider()
-                HStack(alignment: .top) {
-                    Image(systemName: "clock.badge.checkmark")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(schedule.rule).font(.subheadline).lineLimit(2)
-                        Text(Self.frequencies.first { $0.1 == Int(schedule.interval) }?.0 ?? "Scheduled")
-                            .font(.caption).foregroundColor(.secondary)
-                        Text("Next: \(schedule.nextDue.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption).foregroundColor(.secondary)
-                    }
-                    Spacer()
-                    Button("Pause", action: controller.pause)
-                        .disabled(controller.busy)
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "envelope").font(.title)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Mail Maid").font(.title2.weight(.semibold))
+                    Text("Rule Scheduler").font(.caption).foregroundColor(.secondary)
                 }
+                Spacer()
+                Label(controller.schedule == nil ? "Paused" : "Scheduled",
+                      systemImage: controller.schedule == nil ? "pause.circle" : "checkmark.circle.fill")
+                    .foregroundColor(controller.schedule == nil ? .secondary : .green)
             }
-
-            if controller.preview != nil && !controller.status.hasPrefix("Preview complete") {
-                Text(controller.status).font(.caption).foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            .padding(16)
+            Divider()
+            HStack(alignment: .top, spacing: 0) {
+                ruleList
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        detail
+                        if let schedule = controller.schedule {
+                            Divider()
+                            HStack(alignment: .top) {
+                                Image(systemName: "clock.badge.checkmark")
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(schedule.rule).font(.headline)
+                                    Text(Self.frequencies.first { $0.1 == Int(schedule.interval) }?.0 ?? "Scheduled")
+                                        .font(.caption).foregroundColor(.secondary)
+                                    Text("Next: \(schedule.nextDue.formatted(date: .abbreviated, time: .shortened))")
+                                        .font(.caption).foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                Button("Pause", action: controller.pause).disabled(controller.busy)
+                            }
+                        }
+                    }
+                    .padding(20)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-
             Divider()
             HStack {
                 Label("Move only", systemImage: "shield.checkered")
-                    .font(.caption).foregroundColor(.secondary)
+                    .foregroundColor(.secondary)
                 Spacer()
-                Button(action: controller.openLog) { Image(systemName: "list.bullet.rectangle") }
-                    .help("Activity log").accessibilityLabel("Activity log")
-                Button(action: controller.quit) { Image(systemName: "power") }
-                    .help("Quit").accessibilityLabel("Quit Mail Maid")
-                    .disabled(controller.busy)
+                Button(action: controller.openLog) {
+                    Label("Activity", systemImage: "list.bullet.rectangle")
+                }
+                Button(action: controller.quit) {
+                    Label("Quit", systemImage: "power")
+                }
+                .disabled(controller.busy)
             }
+            .font(.caption)
+            .padding(12)
         }
-        .padding(16)
-        .frame(width: 360)
+        .frame(minWidth: 680, minHeight: 460)
     }
 }
